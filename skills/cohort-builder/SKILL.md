@@ -27,7 +27,8 @@ license: Databricks License
 > `scripts/literature.py`, `references/freetext_notes.md` and
 > `references/mcp_literature_servers.md` are not present.
 > - Do **not** pass `notes_table` or `documents_source`; ascertain the diagnosis from codes only.
-> - Always pass `include_literature=False` (it now defaults to `False`).
+> - The literature step is off by default (`include_literature=False`). Only `build_confirmed_cohort`
+>   accepts this argument; do **not** pass it to `preview_cohort_options`.
 > - Skip Step 2 and Step 5 below.
 
 ## Overview
@@ -212,7 +213,7 @@ network round-trip; the step already fails closed either way).
 | `source_confidence` | `None` | 0.0–1.0 | Min confidence to accept an LLM-ascertained (note/document) diagnosis. Surfaced; pinned in the definition. |
 | `source_priority` | `None` | `code`/`note` | Which source wins when a coded dx and a note/document dx disagree. Surfaced; pinned in the definition. |
 | `combine_mode` | `None` | `code_only`/`note_only`/`union`/`intersection` | The user's choice for combining coded + note/document-derived diagnoses. REQUIRED for build once `notes_table` or `documents_source` is given; never guessed. |
-| `include_literature` | `True` | `True`/`False` | Set `False` to skip the PubMed/MCP citation step (air-gapped workspaces). |
+| `include_literature` | `False` (test build) | `True`/`False` | Set `False` to skip the PubMed/MCP citation step (air-gapped workspaces). |
 | `mcp_citations` | `None` | `[PMID, ...]` | Candidate PMIDs retrieved from a literature MCP; verified (kept only if they resolve). |
 
 Feasibility thresholds (engine defaults, not arguments): warn when eligible **N < 100**,
