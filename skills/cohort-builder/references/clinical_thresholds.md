@@ -1,3 +1,5 @@
+> **Singapore-adjusted (Dec 2026, Shane Lee):** cutoffs below were changed to Singapore guidelines (ACE, HPB-MOH, HealthHub). Each changed row says what it used to be. Full sources are in the comments in `scripts/criteria.py`.
+
 # Clinical measure-threshold registry
 
 The cohort builder's signature behavior is to **surface** an ambiguous "out-of-range" criterion
@@ -22,10 +24,10 @@ generalizes past the original diabetes/HbA1c case to any clinical value.
 
 | Term(s) | Measure | Candidate columns | Standard cutoffs surfaced |
 |---------|---------|-------------------|---------------------------|
-| uncontrolled / poorly controlled hba1c | HbA1c | `hba1c_value`, `hba1c`, `a1c`, `hemoglobin_a1c`, `hgba1c` | `>8.0` (clinical), `>=9.0` (HEDIS poor control) |
-| uncontrolled hypertension / blood pressure | Systolic BP (mmHg) | `systolic_bp`, `sbp`, `systolic`, `bp_systolic`, `systolic_blood_pressure` | `>=140` (JNC7), `>=130` (2017 ACC/AHA) |
-| high ldl | LDL (mg/dL) | `ldl`, `ldl_c`, `ldl_cholesterol`, `ldl_value` | `>=190`, `>=160`, `>=100` (ASCVD target) |
-| obesity / overweight | BMI (kg/m²) | `bmi`, `body_mass_index`, `bmi_value` | `>=30` / `>=25` (WHO), `>=40` (class III) |
+| uncontrolled / poorly controlled hba1c | HbA1c | `hba1c_value`, `hba1c`, `a1c`, `hemoglobin_a1c`, `hgba1c` | `>7.0` (SG ACE target), `>8.0` (clinical; SG HealthHub band), `>=9.0` (HEDIS poor control) — *SG-adjusted, used to be `>8.0`, `>=9.0`* |
+| uncontrolled hypertension / blood pressure | Systolic BP (mmHg) | `systolic_bp`, `sbp`, `systolic`, `bp_systolic`, `systolic_blood_pressure` | `>=140` (SG ACE Grade 1), `>=130` (SG ACE high-normal) — *SG-relabelled, used to be JNC7 / ACC-AHA; values unchanged* |
+| high ldl | LDL (**mmol/L**) | `ldl`, `ldl_c`, `ldl_cholesterol`, `ldl_value` | `>=4.9`, `>=4.1`, `>=2.6`, `>=1.8` (SG ACE targets) — *SG-adjusted, used to be mg/dL `>=190`, `>=160`, `>=100`* |
+| obesity / overweight | BMI (kg/m²) | `bmi`, `body_mass_index`, `bmi_value` | `>=27.5` / `>=23` (Asian, HPB-MOH), `>=37.5` (morbidly obese) — *SG-adjusted, used to be `>=30` / `>=25` (WHO), `>=40`* |
 | reduced egfr / chronic kidney disease | eGFR (mL/min/1.73m²) | `egfr`, `egfr_value`, `gfr`, `estimated_gfr` | `<60` (CKD 3+), `<45` (3b+), `<30` (4+) |
 
 ## Extending the registry

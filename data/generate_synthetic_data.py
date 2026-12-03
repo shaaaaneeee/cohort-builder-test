@@ -13,7 +13,7 @@
 # MAGIC | `age`, `sex` | Demographics |
 # MAGIC | `hba1c_value` | HbA1c (%) |
 # MAGIC | `systolic_bp` | Systolic BP (mmHg) |
-# MAGIC | `ldl` | LDL cholesterol (mg/dL, as the skill assumes) |
+# MAGIC | `ldl` | LDL cholesterol (mmol/L, Singapore units) |
 # MAGIC | `bmi` | BMI |
 # MAGIC | `egfr` | eGFR |
 # MAGIC
@@ -56,7 +56,7 @@ def make_patients(n: int = 1000, seed: int = 42) -> pd.DataFrame:
     sbp = np.clip(sbp, 90, 210).round(0)
 
     ldl = np.where(lipid, rng.normal(165, 30, n), rng.normal(110, 25, n))
-    ldl = np.clip(ldl, 40, 300).round(0)
+    ldl = (np.clip(ldl, 40, 300) / 38.67).round(1)  # mg/dL -> mmol/L (Singapore units)
 
     bmi = np.clip(rng.normal(26, 4.5, n), 15, 50).round(1)
 
@@ -104,4 +104,9 @@ print("  HbA1c >= 9.0 :", int((dm & (pdf["hba1c_value"] >= 9.0)).sum()))
 print("  HbA1c missing:", int((dm & pdf["hba1c_value"].isna()).sum()))
 print("Hypertension (I10) with SBP >= 140:", int(((pdf["condition_code"] == "I10") & (pdf["systolic_bp"] >= 140)).sum()))
 print("Hypertension (I10) with SBP >= 130:", int(((pdf["condition_code"] == "I10") & (pdf["systolic_bp"] >= 130)).sum()))
+lip = pdf["condition_code"] == "E78.5"
+for cut in (4.9, 4.1, 2.6, 1.8):
+    print(f"Hyperlipidaemia (E78.5) with LDL >= {cut} mmol/L:", int((lip & (pdf["ldl"] >= cut)).sum()))
+print("Type 2 diabetes with HbA1c > 7.0 :", int((dm & (pdf["hba1c_value"] > 7.0)).sum()))
+print("Type 2 diabetes, BMI >= 27.5 / >= 37.5:", int((dm & (pdf["bmi"] >= 27.5)).sum()), "/", int((dm & (pdf["bmi"] >= 37.5)).sum()))
 print("Women 65+ with type 2 diabetes:", int((dm & (pdf["sex"] == "F") & (pdf["age"] >= 65)).sum()))

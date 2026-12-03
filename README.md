@@ -12,6 +12,19 @@ in Genie Code on structured (coded) data only.
 - **`SKILL.md`:** added a test-build notice at the top; Step 2 (free-text notes) and Step 5
   (literature) are marked as skipped; removed files dropped from the file list
 
+### Singapore thresholds (`scripts/criteria.py`)
+
+| Measure | Used to be (US/WHO) | Now (Singapore) | Source |
+|---|---|---|---|
+| HbA1c "uncontrolled" | >8.0%, ≥9.0% | **>7.0%** added (plus >8.0%, ≥9.0%) | ACE T2DM 2023, HealthHub |
+| Systolic BP | ≥140 (JNC7), ≥130 (ACC/AHA) | Same values, Singapore labels | ACE Hypertension 2023 |
+| LDL | ≥190 / ≥160 / ≥100 **mg/dL** | ≥4.9 / ≥4.1 / ≥2.6 / ≥1.8 **mmol/L** | ACE Lipids 2023 |
+| BMI obese | ≥30, ≥40 | **≥27.5**, ≥37.5 | HPB-MOH Obesity CPG 2016 |
+| BMI overweight | ≥25 | **≥23** | HPB-MOH Obesity CPG 2016 |
+| eGFR / CKD | <60 / <45 / <30 | No change (Singapore follows KDIGO) | ACE CKD 2022 |
+
+Each changed entry in `criteria.py` has a comment saying what it used to be.
+
 Everything else is unchanged. The free-text notes code is still inside `cohort_run.py`
 but only runs if a `notes_table` or `documents_source` is passed, which this build tells
 Genie not to do. The offline unit tests (`skills/cohort-builder/tests`) still pass (45/45).
