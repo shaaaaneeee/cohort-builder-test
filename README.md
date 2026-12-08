@@ -1,10 +1,17 @@
-# Cohort Builder skill: structured-only test build
+# Cohort skills
 
-Part of the Cohort Studio project; the project handoff guide is `cohort-studio-app/docs/handoff.md` in the `Cohort-Study` repo.
+Agent skills for the Cohort Studio project. Point Genie Code or Genie One at
+this repo's `skills` folder; switch on the one you need.
 
-A trimmed copy of the `cohort-builder` skill from Databricks'
-[vital-skills](https://github.com/databricks-industry-solutions/vital-skills) repo, for testing
-in Genie Code on structured (coded) data only.
+| Skill | What it is | Use it |
+|---|---|---|
+| `skills/cohort-definition` | **Ours.** Decides who is in a Cohort Studio study (age, demographics, conditions, lab values) by asking the user, with Singapore cut-offs. Instructions only, no scripts, so it also works in Genie One. It writes the criteria into the study and hands over to the **Cohort Studio MCP server** (repo `Cohort-Study`), which checks and runs the study. | **Yes**, with the Cohort Studio MCP connected |
+| `skills/cohort-builder` | A trimmed, Singapore-adjusted copy of Databricks' open-source `cohort-builder` skill, kept for reference and testing. It builds cohorts with its own Python scripts (Genie Code only). | Off when using the Cohort Studio MCP: Genie may follow it and run its own analysis instead of calling the MCP |
+
+The project handoff guide is `cohort-studio-app/docs/handoff.md` in the
+`Cohort-Study` repo.
+
+The rest of this README is about the `cohort-builder` test copy.
 
 ## What was changed from the original
 
