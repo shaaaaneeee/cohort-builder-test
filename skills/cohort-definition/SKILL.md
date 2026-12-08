@@ -30,6 +30,16 @@ including Genie One.
    direction (above or below); never pick one.
 5. **Say what each choice means.** When you offer cut-offs, say that a
    patient with no reading in the look-back window is left out.
+6. **Ask again in every new study.** Do not reuse a cut-off or criterion
+   from memory or an earlier chat as if the user had just confirmed it. You
+   may offer it ("last time you chose 7.0%; use it again?"), but wait for a
+   yes.
+7. **If the Cohort Studio tools fail, stop.** If `describe_data` or any
+   other tool cannot be reached, tell the user the server is unavailable and
+   stop. Do not run the analysis yourself with SQL or Python instead: the
+   tools exist so that every result comes from the same tested, matched
+   method, and a home-made comparison mostly shows who enrols, not what the
+   programme does.
 
 ## Workflow
 
