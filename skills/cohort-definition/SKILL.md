@@ -45,8 +45,12 @@ including Genie One.
 8. **Only run on an explicit yes.** Call `run_study` only after the user
    replies yes (or similar) to the summary from `check_study`, in this chat.
    A skipped question, silence, or "you didn't answer" is not consent. If a
-   criterion cannot run (too few patients), show the counts for each option
-   and let the user decide; do not switch to another cut-off on your own.
+   criterion cannot run (too few patients), say so, list the other options
+   from `references/singapore-thresholds.md` (plus removing the criterion,
+   or stopping) and let the user decide. Do not switch to, or run
+   `check_study` on, another cut-off unless the user asks; offer to check
+   it instead. Never invent a cut-off that is not in the reference list
+   (e.g. eGFR below 90).
 
 ## Workflow
 
