@@ -2,7 +2,7 @@
 
 Offer these as options and let the user choose; never pick one yourself.
 Match the user's words to a test with **Terms**, and the data's spelling to a
-test with **Names** (case does not matter; confirm with `list_values`). The
+test with **Names** (confirm the exact spelling with `describe_tables`). The
 value must be stored in the **Unit** shown.
 
 Adapted from the clinical threshold registry in Databricks' open-source
@@ -15,7 +15,7 @@ guidelines. **Was** gives the skill's original US/WHO value.
 - **Unit:** %
 - **Terms:** uncontrolled diabetes, uncontrolled HbA1c, poorly controlled diabetes
 
-| Option | keep_if | Source |
+| Option | op value | Source |
 |---|---|---|
 | Above 7.0% (above the Singapore ACE target) | `>` 7.0 | ACE-DM |
 | Above 8.0% (common clinical "uncontrolled"; HealthHub 8.1+ band) | `>` 8.0 | HH |
@@ -30,7 +30,7 @@ Was: above 8.0% and 9.0% or above only. Singapore guidelines give a target
 - **Unit:** mmHg
 - **Terms:** uncontrolled hypertension, uncontrolled blood pressure, high blood pressure
 
-| Option | keep_if | Source |
+| Option | op value | Source |
 |---|---|---|
 | 140 or above (Grade 1 hypertension and above) | `>=` 140 | ACE-HTN |
 | 130 or above (high-normal and above) | `>=` 130 | ACE-HTN |
@@ -43,7 +43,7 @@ Was: the same values, labelled JNC7 (140) and 2017 ACC/AHA (130).
 - **Unit:** mmol/L (Singapore labs; 1 mmol/L = 38.67 mg/dL)
 - **Terms:** high LDL, high cholesterol, uncontrolled cholesterol
 
-| Option | keep_if | Source |
+| Option | op value | Source |
 |---|---|---|
 | 4.9 or above (severe) | `>=` 4.9 | — |
 | 4.1 or above (high) | `>=` 4.1 | — |
@@ -58,7 +58,7 @@ Was: 190, 160 and 100 mg/dL (4.9, 4.1 and 2.6 mmol/L); the 1.8 target is new.
 - **Unit:** kg/m²
 - **Terms:** overweight, obese, obesity, morbidly obese
 
-| Option | keep_if | Source |
+| Option | op value | Source |
 |---|---|---|
 | 23 or above (overweight and above, Asian cut-off) | `>=` 23 | HPB-OB |
 | 27.5 or above (obese, Asian cut-off) | `>=` 27.5 | HPB-OB |
@@ -72,7 +72,7 @@ Was (WHO): overweight 25, obese 30, class III 40.
 - **Unit:** mL/min/1.73m²
 - **Terms:** reduced kidney function, chronic kidney disease, low eGFR, CKD
 
-| Option | keep_if | Source |
+| Option | op value | Source |
 |---|---|---|
 | Below 60 (CKD stage 3 and above) | `<` 60 | ACE-CKD |
 | Below 45 (CKD stage 3b and above) | `<` 45 | ACE-CKD |

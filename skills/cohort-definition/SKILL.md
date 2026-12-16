@@ -1,155 +1,104 @@
 ---
 name: cohort-definition
-description: Define who is in a Cohort Studio study (age, demographics, chronic conditions, lab values such as HbA1c, BMI or eGFR) by asking the user instead of guessing, using Singapore clinical cut-offs. Use with the Cohort Studio MCP tools whenever a question about a programme's effect names or implies a patient group, e.g. "for diabetics", "for the elderly", "patients with uncontrolled HbA1c", "obese patients".
+description: Build a patient cohort (age, sex, chronic conditions, lab values such as HbA1c, BMI or eGFR) on any dataset with the cohort-builder MCP tools, asking the user for every definitional choice and offering Singapore clinical cut-offs. Use whenever the user asks for a cohort or names a patient group, e.g. "diabetics with uncontrolled HbA1c", "the elderly", "obese patients", "how many patients have…".
 ---
 
-# Cohort definition for Cohort Studio
+# Cohort definition (cohort-builder MCP)
 
-This skill decides **who is in the study**. The Cohort Studio MCP server
-(repo `Cohort-Study`; its tools are `describe_data`, `list_values`,
-`review_study`, `check_study` and `run_study`) decides everything else (outcome, follow-up, matching), checks the study and
-runs it. This skill has no scripts: you write the criteria into the study
-JSON and the MCP tools do the work, so it runs anywhere the MCP is connected,
+This skill decides **who is in the cohort, with the user**. The cohort-builder MCP server
+(repo `Cohort-Study`, connector `mcp-cohort-study`) has four tools: `describe_tables`,
+`check_mapping`, `preview_cohort` and `build_cohort`. The server writes and runs all SQL;
+you pass the user's choices. No scripts, so it works anywhere the MCP is connected,
 including Genie One.
-
-## Rules
-
-1. **Never choose a criterion for the user.** Vague words have no single
-   meaning: "elderly" may be 60+ or 65+, "uncontrolled HbA1c" may be above
-   7.0%, above 8.0% or 9.0% and above. Offer the options and wait for the
-   answer. **A skipped, dismissed or empty answer is not a choice:** ask
-   again in plain text and stop until the user answers. Never pick a
-   "default" yourself, even with a label saying you chose it.
-2. **Never guess a value's spelling.** Before filtering on a condition, a lab
-   test or a person attribute, call `list_values` and use the value exactly
-   as the data spells it. If the user's term is not in the data, say so and
-   show what is there.
-3. **Never write SQL or query the tables yourself.** Express every criterion
-   in the study JSON; the MCP server builds and counts the cohort.
-4. **Use the cut-offs in `references/singapore-thresholds.md`.** They follow
-   Singapore guidelines. If the user wants a different value, use theirs. If
-   a test has no listed cut-offs, ask the user for the number and the
-   direction (above or below); never pick one.
-5. **Say what each choice means.** When you offer cut-offs, say that a
-   patient with no reading in the look-back window is left out.
-6. **Ask again in every new study.** Do not reuse a cut-off or criterion
-   from memory or an earlier chat as if the user had just confirmed it. You
-   may offer it ("last time you chose 7.0%; use it again?"), but wait for a
-   yes.
-7. **If the Cohort Studio tools fail, stop.** If `describe_data` or any
-   other tool cannot be reached, tell the user the server is unavailable and
-   stop. Do not run the analysis yourself with SQL or Python instead: the
-   tools exist so that every result comes from the same tested, matched
-   method, and a home-made comparison mostly shows who enrols, not what the
-   programme does.
-8. **Only run on an explicit yes.** Call `run_study` only after the user
-   replies yes (or similar) to the summary from `check_study`, in this chat.
-   A skipped question, silence, or "you didn't answer" is not consent. If a
-   criterion cannot run (too few patients), say so, list the other options
-   from `references/singapore-thresholds.md` (plus removing the criterion,
-   or stopping) and let the user decide. Do not switch to, or run
-   `check_study` on, another cut-off unless the user asks; offer to check
-   it instead. Never invent a cut-off that is not in the reference list
-   (e.g. eGFR below 90).
 
 ## Workflow
 
-1. **`describe_data`** (MCP). Note the exposures, the person attributes, the
-   condition source, and the lab source (the one with `"kind": "measurements"`;
-   its `test` field names the column that says which test a reading is).
-2. **Find the population words** in the user's question: an age group, a
-   demographic, a condition, a lab-value term.
-3. **For each one:**
-   - Ground the value with `list_values` (rule 2).
-   - If it is vague, ask the user, offering the options below or in the
-     reference file.
-   - Turn the answer into a criterion with the templates below.
-4. **If the question names no group**, ask: *"Should the study be limited to
-   a group of patients?"* Options: everyone in the data (default); an age
-   group; patients with a condition; patients with an out-of-range lab
-   result. Then follow step 3 for the answer.
-5. **Hand over to the MCP:** put the criteria in the draft and call
-   `review_study` for the remaining questions (outcome, follow-up, matching).
-   Then `check_study`: show the user the summary and the patient count after
-   each criterion (the `attrition` steps), and ask them to confirm before
-   `run_study`.
+1. **See the data.** `describe_tables` on the user's tables. Use only the columns and the
+   labels it shows (condition names, lab test names, sex values).
+2. **Map it.** Build the mapping (patients, index date if any, conditions, each measure) and
+   call `check_mapping`. **Show the user the plain-English mapping and ask them to confirm or
+   correct it** before going on.
+3. **Find the population words** in the request (an age group, a condition, a lab-value term)
+   and, for each, **ask** using the options below and `references/singapore-thresholds.md`:
+   - a lab value: the cut-off **and** operator, how repeated readings combine (mean, max,
+     min, latest) and the time window (e.g. the 365 days before the index date, or all
+     readings);
+   - an age word ("elderly", "adults"): the bound;
+   - a condition: which stored labels count.
+4. **Preview.** `preview_cohort`. Show the definition, the patients left after each
+   criterion (including how many had no reading) and every item in `choices_to_confirm`.
+5. **Confirm.** Ask the user to confirm that exact definition and name the output table.
+6. **Build** only after an explicit yes: `build_cohort` with the `confirmation_code` from step 4.
+   Report the numbers exactly as the tool returns them.
 
-If the user wants to compare cut-offs by size (e.g. how many patients above
-7.0% vs above 8.0%), call `check_study` once per option with the rest of the
-study unchanged and show the counts. Do this only when asked: each call
-queries the data.
+If the request names no group, ask: "Should the cohort be limited to a group of patients?"
+(everyone; an age group; a condition; an out-of-range lab result).
+
+## Guardrails
+
+1. **Ask before the preview, not after.** Never pick a cut-off, operator, aggregation,
+   window or age bound yourself, even as a "standard" or "suggested" default you plan to
+   confirm later. Offer the options, wait for the answer, then preview.
+2. **A skipped, dismissed or empty answer is not a choice**, and neither is "you decide":
+   ask again in plain text and stop until the user answers.
+3. **Ask fresh every time.** Don't reuse a definition from memory or an earlier chat. You
+   may offer it ("last time you chose 7.0%; use it again?") but wait for a yes.
+4. **Labels exactly as stored.** Never translate a condition into an ICD or other code the
+   data does not contain; if the user's term isn't in the data, say so and show what is.
+5. **Never write SQL or query the tables yourself**, not to build, check or "validate" the
+   cohort. The tools do it.
+6. **If a tool fails, stop.** On any error (including a sign-in or token error, or a
+   timeout) tell the user what failed and that they can retry. Never fall back to your own
+   SQL or Python.
+7. **Too small is the user's call.** If the preview warns the cohort is small, list the other
+   cut-offs from the reference file, plus dropping the criterion or stopping, and let the
+   user choose. Don't loosen, swap or preview another cut-off on your own, and never invent
+   one that isn't in the reference list or given by the user (e.g. eGFR below 90).
+8. **Missing is not zero.** Tell the user that a patient with no reading in the window fails
+   that criterion, and report how many the preview excluded for that.
+9. **Build only on an explicit yes** to the definition the preview showed.
+
+## Mapping template
+
+```json
+{"patients":   {"table": "workspace.cohort.master_patient", "patient_id": "patient_id",
+                "birth_date": "date_of_birth", "sex": "gender"},
+ "index":      {"table": "workspace.cohort.program_members", "patient_id": "patient_id",
+                "date": "enrollment_date"},
+ "conditions": {"table": "workspace.cohort.chronic_conditions", "patient_id": "patient_id",
+                "code": "condition_name", "date": "<date column, if any>"},
+ "measures":   [{"name": "hba1c", "table": "workspace.cohort.lab_results",
+                 "patient_id": "patient_id", "value": "value", "date": "test_date",
+                 "test_col": "test_name", "test_value": "HbA1c",
+                 "aggregation": "<user's choice>", "window_days": [-365, -1]}]}
+```
+
+Leave out `index` if there is no index date (then ages are "today" and measures can't have a
+window). Omit `window_days` for "all readings". One measure per lab test.
 
 ## Criteria templates
 
-All go into the StudySpec (`study_schema` from `describe_data`). Feature names
-must be lower case letters, digits and underscores.
-
-**Age** (in whole years at the index date):
-
 ```json
-{"age_min": 65}
+[{"kind": "condition", "labels": ["diabetes"]},
+ {"kind": "age", "min": 65},
+ {"kind": "sex", "values": ["F"]},
+ {"kind": "measure", "measure": "hba1c", "op": ">", "value": 8.0}]
 ```
 
-Ask before choosing an age for words like "elderly" or "older adults"
-(common options: 60 and over, 65 and over).
+For a lab value, `op` and `value` come from the user's choice in
+`references/singapore-thresholds.md` (the "op value" column). Add `"before_index": true` to a
+condition to count only diagnoses before the index date.
 
-**A person attribute** (values from `list_values` with source `person`):
+## What the server enforces anyway
 
-```json
-{"person_filters": {"gender": ["F"]}}
-```
-
-**A chronic condition diagnosed before enrolment** (values from
-`list_values("condition", "condition_name")`). Conditions persist, so the
-look-back covers all earlier years:
-
-```json
-{
-  "name": "has_diabetes",
-  "label": "diabetes before enrolment",
-  "source": "condition",
-  "filters": {"condition_name": ["diabetes"]},
-  "window": {"from": -100, "to": -1, "unit": "years"},
-  "aggregation": "binary",
-  "role": "inclusion",
-  "keep_if": {"op": "==", "value": 1}
-}
-```
-
-For "without diabetes", use `"keep_if": {"op": "==", "value": 0}`.
-
-**A lab value** (test names from `list_values` on the lab source and its
-`test` dimension; cut-off from the reference file, chosen by the user). The
-mean of the readings in the 12 months before enrolment:
-
-```json
-{
-  "name": "lab_hba1c",
-  "label": "HbA1c above 7.0% (mean, 12 months before)",
-  "source": "lab_results",
-  "filters": {"test_name": ["HbA1c"]},
-  "window": {"from": -12, "to": -1, "unit": "months"},
-  "aggregation": "mean",
-  "measure": "value",
-  "role": "inclusion",
-  "keep_if": {"op": ">", "value": 7.0}
-}
-```
-
-Write the chosen cut-off into the `label`, so the summary the user confirms
-names it. One test per criterion; for two tests, add two criteria.
-
-## What the MCP server enforces anyway
-
-These hold even if a step above is missed: `check_study` refuses an inclusion
-criterion without a `keep_if`, a lab criterion that names more than one test
-or does not use `mean` or `max`, and any value that is not in the data;
-`run_study` refuses a study the user has not confirmed. A patient with no
-reading in a lab criterion's window fails it rather than counting as 0.
+`check_mapping`/`preview_cohort` refuse a missing aggregation, operator or cut-off, a label
+not in the data, and unknown columns; the preview lists the choices to confirm and warns when
+fewer than 20 patients remain; `build_cohort` refuses a definition without the code from its
+preview, won't overwrite a source table, verifies the result (0 extra, 0 missing) and gives
+the user read access to the new table.
 
 ## Limitations
 
-- The cut-off is applied to the **mean** of the last 12 months' readings.
-  Clinicians often use the latest reading; that is not available yet.
-- The reference cut-offs assume the data stores each test in the unit listed
-  there (LDL in mmol/L). Check before relying on them with new data.
+- The reference cut-offs assume each test is stored in the unit listed there (LDL in
+  mmol/L). Check before relying on them with new data.
+- No free-text notes or diagnosis-code hierarchies yet: conditions match stored labels exactly.
