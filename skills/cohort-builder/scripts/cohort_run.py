@@ -961,6 +961,82 @@ def build_confirmed_cohort(table: str, intent_text: str, condition_codes: list,
                       profile=profile, warehouse_id=warehouse_id)
 
 
+# --- Step 0: map ANY dataset onto the input shape (ADDED Dec 2026, Shane Lee) ----------
+
+def describe_source_tables(tables: list, profile: str | None = None,
+                           warehouse_id: str | None = None, max_values: int = 30) -> str:
+    """READ-ONLY. List each table's columns (and row count) so the agent can PROPOSE a mapping.
+    Short text columns also show up to `max_values` distinct values, so condition labels and lab
+    test names are taken from the data, never guessed. Builds nothing."""
+    from mapping import _tbl
+    if not tables:
+        return "No tables given."
+    catalog, schema, _ = _split_fqn(_tbl(tables[0]))
+    q = Q(catalog, schema, profile=profile, warehouse_id=warehouse_id)
+    out = []
+    for t in tables:
+        _tbl(t)
+        n = int(q(f"SELECT COUNT(*) FROM {t}")[0][0])
+        out.append(f"### `{t}` ({n:,} rows)")
+        for r in q(f"DESCRIBE {t}"):
+            name, dtype = (r[0] or "").strip(), (r[1] or "").strip()
+            if not name or name.startswith("#"):
+                break
+            line = f"- `{name}` {dtype}"
+            if dtype.lower() == "string":
+                vals = [v[0] for v in q(f"SELECT DISTINCT `{name}` FROM {t} WHERE `{name}` IS NOT NULL "
+                                        f"LIMIT {max_values + 1}")]
+                if len(vals) <= max_values:
+                    line += ": " + ", ".join(repr(v) for v in vals)
+                else:
+                    line += f" (more than {max_values} distinct values)"
+            out.append(line)
+    out.append("\nPropose a mapping from these columns, then call check_data_mapping.")
+    return "\n".join(out)
+
+
+def check_data_mapping(mapping: dict, profile: str | None = None,
+                       warehouse_id: str | None = None) -> str:
+    """READ-ONLY. Validate a mapping against the live schema and return the plain-English summary
+    to SHOW THE USER (they confirm or correct it). Creates nothing."""
+    from mapping import validate_mapping, required_columns, describe_mapping
+    problems = validate_mapping(mapping)
+    if not problems:
+        tables = list(required_columns(mapping))
+        catalog, schema, _ = _split_fqn(tables[0])
+        q = Q(catalog, schema, profile=profile, warehouse_id=warehouse_id)
+        cols = {}
+        for t in tables:
+            try:
+                cols[t] = _table_columns(q, t)
+            except RuntimeError:
+                cols[t] = []
+        problems = validate_mapping(mapping, cols)
+    if problems:
+        return "Mapping NOT valid — fix and check again:\n" + "\n".join(f"- {p}" for p in problems)
+    return ("Proposed data mapping (show this to the user and ask them to confirm or correct it):\n"
+            + describe_mapping(mapping)
+            + "\n\nAfter the user confirms, call stage_mapped_view with the same mapping.")
+
+
+def stage_mapped_view(mapping: dict, view_name: str, profile: str | None = None,
+                      warehouse_id: str | None = None) -> str:
+    """Create the input VIEW (no data copied) from a mapping the USER HAS CONFIRMED. Pass the view
+    name as `table` to preview_cohort_options / build_confirmed_cohort. Condition labels keep the
+    data's own values (vocab 'LOCAL'), so ground codes with ('LOCAL', '<label>')."""
+    from mapping import build_view_sql, describe_mapping
+    check = check_data_mapping(mapping, profile=profile, warehouse_id=warehouse_id)
+    if check.startswith("Mapping NOT valid"):
+        return check
+    sql = build_view_sql(mapping, view_name)
+    catalog, schema, _ = _split_fqn(view_name)
+    q = Q(catalog, schema, profile=profile, warehouse_id=warehouse_id)
+    q(sql)
+    n = int(q(f"SELECT COUNT(DISTINCT patient_id) FROM {view_name}")[0][0])
+    return (f"Created view `{view_name}` ({n:,} patients).\n{describe_mapping(mapping)}\n\n"
+            f"SQL (pinned for reproducibility):\n```sql\n{sql}\n```")
+
+
 if __name__ == "__main__":
     prof = os.environ.get("DATABRICKS_CONFIG_PROFILE")
     tbl = sys.argv[1] if len(sys.argv) > 1 else "main.clinical.clinical_records"
