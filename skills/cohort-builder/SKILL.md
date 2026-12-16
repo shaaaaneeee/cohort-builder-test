@@ -103,7 +103,9 @@ print(build_confirmed_cohort("cat.sch.cohort_input", intent_text="<same words>",
 ## Guardrails
 
 1. **Execute, do not reimplement.** Call the entrypoints; never hand-write cohort SQL or reshape
-   the data yourself. The mapping step exists so you never have to.
+   the data yourself. The mapping step exists so you never have to. If an entrypoint or tool
+   fails (error, sign-in/token error, timeout), stop and tell the user; never fall back to
+   building or checking the cohort with your own SQL.
 2. **Never invent codes or relabel data to fit.** If the data stores condition names, use them
    (`("LOCAL", "<label exactly as in the data>")`). Never map a label to an ICD/LOINC code the
    data does not contain.
