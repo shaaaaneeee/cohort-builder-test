@@ -2,31 +2,23 @@
 name: cohort-builder
 description: >-
   Cohort builder for structured clinical data in ANY layout (patient, condition, lab and
-  medication tables, long or wide, codes or plain labels) and optional free-text notes. Turns a
+  medication tables, long or wide, codes or plain labels). Turns a
   natural-language patient-population description, e.g. "type 2 diabetics with uncontrolled
   HbA1c", "how many patients qualify for X", into a defensible, reproducible,
   feasibility-checked cohort. Maps the user's own tables and columns first, grounds codes and
   labels in the data (none invented), surfaces every ambiguous choice (threshold, operator,
-  aggregation, time window, code/note combine) for the user to pick, reports N and attrition
-  before building, builds only on an explicit yes, and verifies membership (0 FP / 0 FN). Run
-  by calling the vetted entrypoints in scripts/cohort_run.py, never hand-written cohort SQL.
-  For comparing outcomes between groups use rwe-cohortstudy. For PHI de-identification use
-  phi-deidentifier.
+  aggregation, time window, delivery) for the user to pick, reports N and attrition before
+  building, builds only on an explicit yes, and verifies membership (0 FP / 0 FN). Run by
+  calling the entrypoints in scripts/cohort_run.py, never hand-written cohort SQL. For
+  comparing outcomes between groups use rwe-cohortstudy.
 category: Clinical
-summary: Build a reproducible, feasibility-checked patient cohort from any structured clinical dataset (plus optional notes).
-version: 1.1.0
+summary: Build a reproducible, feasibility-checked patient cohort from any structured clinical dataset.
+version: 1.2.0
 author: Zachary Phillips
 license: Databricks License
 ---
 
 # HLS Clinical Cohort Builder
-
-> **MODIFIED TEST BUILD (Dec 2026, Shane Lee). Structured data only.**
-> The free-text notes path and the literature step are removed for this test
-> (`scripts/literature.py`, `references/freetext_notes.md` and
-> `references/mcp_literature_servers.md` are not present). Do **not** pass `notes_table` or
-> `documents_source`; always `include_literature=False` (a `build_confirmed_cohort` argument only).
-> v1.1.0 adds the data-mapping step (Step 1) and the Workflow / Guardrails below.
 
 ## Overview
 
@@ -115,17 +107,16 @@ print(build_confirmed_cohort("cat.sch.cohort_input", intent_text="<same words>",
    delivery are the user's. A skipped, timed-out or "you decide" answer is not a choice: ask
    again, or stop.
 5. **Build only on an explicit yes** after the user has seen the final definition and its N.
-6. **Too small is the user's call.** If N is below the minimum, say so and offer options (another
-   listed cut-off, drop the criterion, or stop). Do not loosen or swap a criterion yourself, and
-   never invent a cut-off that is not in `references/clinical_thresholds.md` or given by the user.
+6. **Too small is the user's call.** If N is under 100 (underpowered for many analyses) or under 20
+   (generally not analysable), say so and offer options (another listed cut-off, drop the
+   criterion, or stop). Do not loosen or swap a criterion yourself, and never invent a cut-off
+   that is not in `references/clinical_thresholds.md` or given by the user.
 7. **Missing is not zero.** A patient with no reading fails that criterion. Report how many were
    excluded for missing data; never fill gaps with 0 or a default.
 8. **Report numbers from the tool output only.** Copy N, attrition and labels exactly; do not
    restate or relabel them from memory.
 9. **Reproducibility over convenience.** Always hand over the definition JSON and the mapping
    SQL, never just a list of patient IDs.
-10. **Respect PHI governance.** The cohort inherits Unity Catalog access controls; run
-    `phi-deidentifier` before sharing raw-PHI output with analysts. Never fabricate a citation.
 
 ## Troubleshooting
 
@@ -198,7 +189,6 @@ Feasibility: warn when N < 100, hard-warn when N < 20.
 | `sex` | `None` | value or list | Filter on the mapped `sex` column. |
 | `filters` | `None` | `[{column, op, value}]` | Any other grounded attribute; attrition-reported. |
 | `output_delivery` | `uc_table` | `uc_table` / `notebook` / `conversation` | Delivery choice; asked, never assumed. |
-| `include_literature` | `False` | `False` (test build) | Literature step removed in this build. |
 
 ## Expected Outputs
 
@@ -209,37 +199,20 @@ Feasibility: warn when N < 100, hard-warn when N < 20.
 4. A machine-readable definition (mapping, codes/labels, comparators, windows) stored with it.
 5. A verification line: membership matches the definition (0 FP / 0 FN).
 
-## Evaluation
-
-Measured skill vs no-skill (Genie Code baseline) on seeded synthetic gold. Objective =
-`0.45·membership_F1 + 0.20·conceptset_F1 + 0.20·feasibility + 0.15·citation − 0.50·hallucination`.
-
-| Task | Metric | No skill | Skill |
-|---|---|---|---|
-| Coded cohort | Membership F1 | 0.911 (silent stricter threshold; fabricated citations) | **1.000** |
-
-Dec 2026 test on a multi-table dataset (condition names, long-format labs) before v1.1.0: the
-agent reshaped the data itself, labelled every diabetes row as ICD-10 E11.9 to fit, reused a
-definition from an earlier chat without asking, and swapped the two groups when summarising.
-Guardrails 1–4 and 8 and the mapping step address these. Unit tests: `tests/`
-(incl. `test_cohort_mapping.py`).
-
 ## Bundled Resources
 
 - `scripts/cohort_run.py` — entrypoints: `describe_source_tables`, `check_data_mapping` (read-only),
   `stage_mapped_view`, `preview_cohort_options` (read-only), `build_confirmed_cohort`.
 - `scripts/mapping.py` — pure mapping layer: validation, view SQL, plain-English summary.
 - `scripts/criteria.py` — threshold registry (Singapore cut-offs) and demographic/attribute filters.
-- `scripts/interactions.py` — the surface-and-choose decision sheet + notebook artifact.
-- `references/clinical_thresholds.md` — measures, column names and standard cut-offs.
-- `references/ontology_crosswalks.md` — SNOMED/ICD-10/RxNorm/LOINC + OMOP concept sets.
-- `references/phenotype_standards.md` — PheKB/eMERGE/OHDSI conventions, minimum-N heuristics.
-- `tests/` — scorers, objective and unit tests (pure Python).
+- `scripts/interactions.py` — the delivery choice and the re-runnable notebook.
+- `references/clinical_thresholds.md` — measures, column names and Singapore cut-offs.
+- `tests/` — unit tests (pure Python; the build test runs the SQL on DuckDB).
 
 ## References
 
-- [PheKB](https://phekb.org) — validated electronic phenotype algorithms.
-- [OHDSI / ATLAS](https://www.ohdsi.org/software-tools/) — OMOP concept-set and cohort-definition standard.
-- [ACE Clinical Guidance (Singapore)](https://www.ace-hta.gov.sg) — diabetes, hypertension, lipid and CKD targets.
-- [NCQA HEDIS — Comprehensive Diabetes Care](https://www.ncqa.org/hedis/) — "poor HbA1c control" ≥ 9.0%.
-- [Databricks AI Functions — `ai_query`](https://docs.databricks.com/en/large-language-models/ai-functions.html).
+The Singapore guidance the cut-offs in `scripts/criteria.py` come from:
+
+- [ACE Clinical Guidance](https://www.ace-hta.gov.sg) — type 2 diabetes, hypertension, lipid management, chronic kidney disease.
+- [HealthHub Diabetes Hub](https://www.healthhub.sg) — HbA1c treatment-target bands.
+- HPB-MOH Clinical Practice Guidelines on Obesity (1/2016) — Asian BMI cut-offs.

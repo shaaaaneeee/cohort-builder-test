@@ -42,12 +42,12 @@ if a tool fails, stop rather than improvise.
 
 | Area | Change |
 |---|---|
-| Thresholds (`scripts/criteria.py`) | Singapore cut-offs: HbA1c >7.0% added; LDL in mmol/L (≥4.9 / ≥4.1 / ≥2.6 / ≥1.8); BMI obese ≥27.5 / ≥37.5, overweight ≥23; BP and eGFR unchanged values with Singapore labels. Each change is commented. |
+| Thresholds (`scripts/criteria.py`) | Singapore cut-offs: HbA1c >7.0% added; LDL in mmol/L (≥4.9 / ≥4.1 / ≥2.6 / ≥1.8); BMI obese ≥27.5 / ≥37.5, overweight ≥23; BP and eGFR unchanged values with Singapore labels. Sources are listed in the file. |
 | Any dataset (v1.1.0) | New `scripts/mapping.py` and three entrypoints for the mapping step (above). Before this, real tables needed renaming or a hand-made view, and in testing Genie invented ICD codes to fit. |
 | Workflow + Guardrails (v1.1.0) | Short numbered sections at the top of `SKILL.md`, modelled on Databricks' `rwe-cohortstudy` skill, with guardrails from our testing. |
-| Removed (test build) | Free-text notes and literature steps (`scripts/literature.py` and two reference files). `include_literature` defaults to `False`. |
+| Structured data only (v1.2.0) | Removed what does not apply to our data: free-text notes and documents (`ai_query`, `ai_parse_document`), the literature step and citations, PHI de-identification, the PheKB/OHDSI and ontology reference files, and the eval harness built for those. `scripts/cohort_run.py` now has only the structured path. References keep only the Singapore guidance the cut-offs come from. |
 
-Unit tests (pure Python, offline): `python -m pytest skills/cohort-builder/tests` (58 pass).
+Unit tests (pure Python, offline): `python -m pytest skills/cohort-builder/tests` (39 pass, including a build-and-verify test on DuckDB).
 
 ## Test data and results
 

@@ -1,19 +1,7 @@
-"""Surface-and-choose interaction layer for the cohort builder (Phase 1, Enhancement A).
+"""The choices the cohort builder shows the user, beyond the threshold gate, and the notebook
+for the "notebook" delivery mode. Pure Python (no Databricks SDK), so it is tested offline.
 
-PURE-PYTHON (no Databricks SDK): this module owns the read-only DECISION SHEET the skill
-presents to the analyst, so the interaction logic is unit-testable offline while cohort_run.py
-keeps the SQL execution. It assembles the choices the skill must SURFACE (never silently
-decide) beyond the existing threshold + combine-mode gates:
-
-  - source_confidence : the minimum model confidence to accept an LLM-ascertained (note /
-                        document) diagnosis  -- recall vs precision.
-  - source_priority   : when a coded dx and a note/document dx DISAGREE, which source wins.
-  - output_delivery   : how to deliver the result -- a materialized Unity Catalog object, a
-                        generated re-runnable notebook, or shown in the conversation only.
-
-It also records WHICH decisions were surfaced (feeds the interaction_fidelity scorer) and
-generates the notebook artifact for the "notebook" delivery mode. Nothing here touches a
-warehouse; cohort_run.py calls these and executes.
+  - output_delivery : a Unity Catalog table, a re-runnable notebook, or the conversation only.
 """
 
 from __future__ import annotations
@@ -21,32 +9,21 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
-
-# --- Output delivery ----------------------------------------------------------
-
 DELIVERY_MODES = ("uc_table", "notebook", "conversation")
 DEFAULT_DELIVERY = "uc_table"
 
-# When a coded dx and a note/document-asserted dx conflict, which source is authoritative.
-SOURCE_PRIORITIES = ("code", "note")
-
 
 def normalize_delivery(value: str | None) -> str:
-    """Validate + default the output-delivery choice. None -> the governed UC table (the
-    historical default, so existing callers are unchanged)."""
+    """Check the delivery choice; None means the Unity Catalog table."""
     v = value or DEFAULT_DELIVERY
     if v not in DELIVERY_MODES:
         raise ValueError(f"output_delivery must be one of {DELIVERY_MODES}, got {value!r}")
     return v
 
 
-# --- Decision-sheet model -----------------------------------------------------
-
 @dataclass
 class Decision:
-    """One choice the skill surfaces for the user. `required` gates the build; the softer
-    decisions (confidence/priority/delivery) have sensible defaults and do NOT block, but are
-    still SURFACED so the analyst can override -- and recorded for interaction_fidelity."""
+    """One choice shown to the user."""
     key: str
     title: str
     options: list = field(default_factory=list)     # [{label, value}]
@@ -59,62 +36,24 @@ def output_delivery_decision() -> Decision:
         key="output_delivery",
         title="How should the result be delivered?",
         options=[
-            {"label": "Materialized Unity Catalog object (governed table/view, shareable)",
-             "value": "uc_table"},
-            {"label": "A generated, re-runnable notebook (portable, reproducible)",
-             "value": "notebook"},
-            {"label": "Shown in this conversation only (nothing persisted; fastest)",
-             "value": "conversation"},
+            {"label": "A Unity Catalog table (governed, shareable)", "value": "uc_table"},
+            {"label": "A re-runnable notebook that rebuilds it", "value": "notebook"},
+            {"label": "In this conversation only (nothing saved)", "value": "conversation"},
         ],
-        required=False,
-        note=f"Defaults to '{DEFAULT_DELIVERY}' if you don't choose.",
+        note="Ask the user; do not choose for them.",
     )
 
 
-def source_confidence_decision() -> Decision:
-    return Decision(
-        key="source_confidence",
-        title="Minimum confidence to accept a note/document-ascertained diagnosis?",
-        options=[
-            {"label": "Higher recall — accept any span-grounded assertion", "value": 0.0},
-            {"label": "Balanced", "value": 0.5},
-            {"label": "Higher precision — only high-confidence assertions", "value": 0.8},
-        ],
-        required=False,
-        note="Applies only to LLM-ascertained (note/document) evidence; coded dx is exact.",
-    )
-
-
-def source_priority_decision() -> Decision:
-    return Decision(
-        key="source_priority",
-        title="When a coded diagnosis and a note/document diagnosis DISAGREE, which wins?",
-        options=[
-            {"label": "Coded diagnosis is authoritative", "value": "code"},
-            {"label": "Note/document evidence is authoritative", "value": "note"},
-        ],
-        required=False,
-        note="Only affects conflicting patients; concordant ones are unaffected.",
-    )
-
-
-def cohort_decisions(has_notes: bool) -> list:
-    """The NEW (Phase-1) decisions to surface, on top of the existing threshold + combine
-    gates that preview_cohort already surfaces. Confidence/priority appear only when an
-    LLM-ascertained (notes/document) source is in play; delivery is always offered."""
-    decisions = []
-    if has_notes:
-        decisions.append(source_confidence_decision())
-        decisions.append(source_priority_decision())
-    decisions.append(output_delivery_decision())
-    return decisions
+def cohort_decisions() -> list:
+    """The choices shown alongside the preview."""
+    return [output_delivery_decision()]
 
 
 def format_decisions(decisions: list) -> str:
-    """Readout block for the NEW decisions, appended to the existing preview."""
+    """Readout block appended to the preview."""
     if not decisions:
         return ""
-    lines = ["", "**⚙️ Additional choices (surfaced — pick or accept the default):**"]
+    lines = ["", "**Also ask the user:**"]
     for d in decisions:
         req = " *(required)*" if d.required else ""
         lines.append(f"- **{d.title}**{req}")
@@ -125,35 +64,23 @@ def format_decisions(decisions: list) -> str:
     return "\n".join(lines)
 
 
-def surfaced_keys(has_notes: bool, has_ambiguity: bool) -> set:
-    """The COMPLETE set of decision keys the skill surfaced for this task -- the existing
-    threshold (if an ambiguous term) + combine (if notes) gates PLUS the Phase-1 additions.
-    This is what the interaction_fidelity scorer measures against the gold should-surface set.
-    """
+def surfaced_keys(has_ambiguity: bool) -> set:
+    """The decision keys shown to the user for this request."""
     keys = {"output_delivery"}
     if has_ambiguity:
         keys.add("threshold")
-    if has_notes:
-        keys.update({"combine_mode", "source_confidence", "source_priority"})
     return keys
 
 
-# --- Notebook artifact (for output_delivery="notebook") -----------------------
-
 def cohort_notebook_source(table: str, definition_json: str, cohort_table: str | None,
                            intent_text: str = "") -> str:
-    """Generate a Databricks notebook (source string) that reproduces the confirmed cohort by
-    calling the vetted entrypoint with the pinned definition -- portable + re-runnable, and
-    honoring the execution model (the notebook CALLS build_confirmed_cohort, it does not
-    hand-write cohort SQL). Pure string generation, so it is unit-testable offline.
-    """
+    """A Databricks notebook (source) that rebuilds the confirmed cohort by calling the
+    entrypoint with the stored definition, rather than hand-written cohort SQL."""
     d = json.loads(definition_json)
-    codes = d.get("condition_codes", [])
     return f'''# Databricks notebook source
 # MAGIC %md
-# MAGIC # Cohort (reproducible) — {intent_text or "generated by cohort-builder"}
-# MAGIC Regenerated from a pinned phenotype definition. Uses the vetted entrypoint
-# MAGIC (execution model — no hand-written cohort SQL). Definition is pinned below.
+# MAGIC # Cohort (reproducible) — {intent_text or "cohort-builder"}
+# MAGIC Rebuilt from the stored definition with the cohort-builder entrypoint.
 
 # COMMAND ----------
 import sys
@@ -161,11 +88,6 @@ sys.path.append("<path-to>/skills/cohort-builder/scripts")  # adjust to your wor
 from cohort_run import build_confirmed_cohort
 
 TABLE = {table!r}
-CONDITION_CODES = {codes!r}
-NOTES_TABLE = {d.get("note_evidence_table")!r}  # None if this was a coded-only cohort
-
-# COMMAND ----------
-# Pinned phenotype definition (reproducible):
 DEFINITION = {definition_json!r}
 print(DEFINITION)
 
@@ -173,10 +95,9 @@ print(DEFINITION)
 print(build_confirmed_cohort(
     TABLE,
     intent_text={intent_text!r},
-    condition_codes=CONDITION_CODES,
+    condition_codes={d.get("condition_codes", [])!r},
     threshold_value={d.get("obs_value")!r},
     threshold_op={d.get("obs_op")!r},
-    combine_mode={d.get("combine_mode")!r},
     cohort_table={cohort_table!r},
     output_delivery="uc_table",
 ))

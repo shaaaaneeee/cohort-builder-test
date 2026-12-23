@@ -1,4 +1,3 @@
-# ADDED (Dec 2026, Shane Lee): data mapping so the skill works on any dataset.
 """Map ANY dataset onto the one-table input the cohort entrypoints expect.
 
 PURE-PYTHON (no Databricks SDK), like criteria.py and interactions.py, so it is unit-testable
