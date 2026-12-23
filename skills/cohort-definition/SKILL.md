@@ -56,8 +56,10 @@ If the request names no group, ask: "Should the cohort be limited to a group of 
    data does not contain; if the user's term isn't in the data, say so and show what is.
 5. **Never write SQL or query the tables yourself**, not to build, check or "validate" the
    cohort. The tools do it.
-6. **If a tool fails, stop.** On any error (including a sign-in or token error, or a
-   timeout) tell the user what failed and that they can retry. Never fall back to your own
+6. **If a tool fails, stop.** A tool that answers `ok: false` with problems: fix them (ask the
+   user for anything that is their choice) and call it again. A tool error, a sign-in or token
+   error, or a timeout: stop, tell the user what failed and that they can retry. Don't keep
+   calling it with changed arguments to get past the error, and never fall back to your own
    SQL or Python.
 7. **Too small is the user's call.** If the preview warns the cohort is small, list the other
    cut-offs from the reference file, plus dropping the criterion or stopping, and let the
