@@ -6,8 +6,9 @@ description: Build a patient cohort (age, sex, chronic conditions, lab values su
 # Cohort definition (cohort-builder MCP)
 
 This skill decides **who is in the cohort, with the user**. The cohort-builder MCP server
-(repo `Cohort-Study`, connector `mcp-cohort-study`) has four tools: `describe_tables`,
-`check_mapping`, `preview_cohort` and `build_cohort`. The server writes and runs all SQL;
+(repo `Cohort-Study`, connector `mcp-cohort-study`) has four cohort tools: `describe_tables`,
+`check_mapping`, `preview_cohort` and `build_cohort`, plus `preview_study_table` and
+`build_study_table` to turn a cohort into the input for its study tools. The server writes and runs all SQL;
 you pass the user's choices. No scripts, so it works anywhere the MCP is connected,
 including Genie One.
 
@@ -24,12 +25,20 @@ including Genie One.
      min, latest) and the time window (e.g. the 365 days before the index date, or all
      readings);
    - an age word ("elderly", "adults"): the bound;
-   - a condition: which stored labels count.
+   - a condition: which stored labels count;
+   - an exclusion ("without prior cancer"): which labels, and whether only diagnoses before the
+     index date count. Pass it as a condition criterion with `"exclude": true`.
 4. **Preview.** `preview_cohort`. Show the definition, the patients left after each
    criterion (including how many had no reading) and every item in `choices_to_confirm`.
 5. **Confirm.** Ask the user to confirm that exact definition and name the output table.
 6. **Build** only after an explicit yes: `build_cohort` with the `confirmation_code` from step 4.
-   Report the numbers exactly as the tool returns them.
+   Report the numbers exactly as the tool returns them. If the output table is refused as
+   outside the allowed schemas, ask the user for a name in one of them.
+7. **For a study** (comparing an intervention with a comparator), make the study table:
+   `preview_study_table` with the cohort table and the user's choices (which table defines the
+   intervention group, the comparator's time zero, the outcome and its window after time
+   zero, the look-back, the baseline covariates), then `build_study_table` with its code after
+   a yes. Pass its `for_define_study` on to the study tools.
 
 If the request names no group, ask: "Should the cohort be limited to a group of patients?"
 (everyone; an age group; a condition; an out-of-range lab result).
@@ -57,6 +66,9 @@ If the request names no group, ask: "Should the cohort be limited to a group of 
 8. **Missing is not zero.** Tell the user that a patient with no reading in the window fails
    that criterion, and report how many the preview excluded for that.
 9. **Build only on an explicit yes** to the definition the preview showed.
+10. **Time zero is the user's.** For the study table, never choose the comparator's time zero,
+    the outcome window or the look-back yourself; the outcome window starts at or after time
+    zero, and covariates are measured before it.
 
 ## Mapping template
 

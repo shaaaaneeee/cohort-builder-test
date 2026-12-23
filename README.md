@@ -47,7 +47,9 @@ if a tool fails, stop rather than improvise.
 | Workflow + Guardrails (v1.1.0) | Short numbered sections at the top of `SKILL.md`, modelled on Databricks' `rwe-cohortstudy` skill, with guardrails from our testing. |
 | Structured data only (v1.2.0) | Removed what does not apply to our data: free-text notes and documents (`ai_query`, `ai_parse_document`), the literature step and citations, PHI de-identification, the PheKB/OHDSI and ontology reference files, and the eval harness built for those. `scripts/cohort_run.py` now has only the structured path. References keep only the Singapore guidance the cut-offs come from. |
 
-Unit tests (pure Python, offline): `python -m pytest skills/cohort-builder/tests` (39 pass, including a build-and-verify test on DuckDB).
+| Fit for our use (v1.3.0) | `config.json` lists the only schemas the skill may write views and cohorts to (on Healix, the sandbox). Exclusions: `exclude_codes`, optionally only diagnoses before the index date. |
+
+Unit tests (pure Python, offline): `python -m pytest skills/cohort-builder/tests` (43 pass, including build-and-verify tests on DuckDB).
 
 ## Test data and results
 

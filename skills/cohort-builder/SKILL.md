@@ -13,7 +13,7 @@ description: >-
   comparing outcomes between groups use rwe-cohortstudy.
 category: Clinical
 summary: Build a reproducible, feasibility-checked patient cohort from any structured clinical dataset.
-version: 1.2.0
+version: 1.3.0
 author: Zachary Phillips
 license: Databricks License
 ---
@@ -40,6 +40,7 @@ not hand-write cohort SQL and does not make clinical or definitional choices its
 - "Hypertensives with uncontrolled BP", "high LDL", "stage 3+ CKD by eGFR" (any registered
   measure; for an unregistered one pass `measure_col` + `threshold_value` + `threshold_op`).
 - "Women 65+ with heart failure", "adults 18–64 in these regions" (age, sex, any attribute).
+- "Diabetics without prior cancer" (exclusions, optionally only before the index date).
 - "My data is in separate patient / condition / lab tables" or "conditions are names, not
   ICD codes" (the mapping step handles this).
 - "Is this cohort feasible, or is N too small?" (attrition + minimum-N heuristics)
@@ -83,7 +84,8 @@ print(build_confirmed_cohort("cat.sch.cohort_input", intent_text="<same words>",
 2. **Restate the cohort in plain words** (population, every criterion, time windows, index
    date) and list each choice still open.
 3. **Ask every open choice**: cut-off *and* operator, how repeated readings combine (mean, max,
-   min, latest), the time window, age bounds, delivery. One question at a time is fine.
+   min, latest), the time window, age bounds, any exclusions (and whether only diagnoses before
+   the index date count), delivery. One question at a time is fine.
 4. **Stage the input view** with `stage_mapped_view` (after the mapping is confirmed).
 5. **Preview (read-only).** `preview_cohort_options` grounds codes/labels in the data and
    returns N per option and per-criterion attrition. Show it.
@@ -117,6 +119,9 @@ print(build_confirmed_cohort("cat.sch.cohort_input", intent_text="<same words>",
    restate or relabel them from memory.
 9. **Reproducibility over convenience.** Always hand over the definition JSON and the mapping
    SQL, never just a list of patient IDs.
+10. **Write only where allowed.** Views and cohort tables go only to the schemas in `config.json`
+    (on Healix, the sandbox). If a name is refused, ask the user for one there; never edit
+    `config.json` or write with your own SQL.
 
 ## Troubleshooting
 
@@ -128,6 +133,7 @@ print(build_confirmed_cohort("cat.sch.cohort_input", intent_text="<same words>",
 | Patients without an index date drop out | Measure window is relative to an index date they don't have | Expected. Tell the user; they decide whether to use all readings instead |
 | It refuses to build and returns a choice prompt | An ambiguous threshold was not chosen | The gate working. Show the options + N, get the user's choice |
 | Entrypoint fails on a SQL warehouse | The entrypoints are Python | Switch to serverless (Python) compute |
+| "outside the schemas this skill may write to" | The view or cohort name is not in `config.json` | Ask the user for a name in an allowed schema |
 
 ---
 
@@ -188,6 +194,8 @@ Feasibility: warn when N < 100, hard-warn when N < 20.
 | `age_min` / `age_max` | `None` | number | Age from an `age` column or derived from `birth_date`. |
 | `sex` | `None` | value or list | Filter on the mapped `sex` column. |
 | `filters` | `None` | `[{column, op, value}]` | Any other grounded attribute; attrition-reported. |
+| `exclude_codes` | `None` | `[(vocab, code)]` | Patients with any of these are left out (e.g. prior cancer). Codes not in the data exclude no one and are listed. |
+| `exclude_before_index` | `False` | `True` / `False` | Count only exclusion diagnoses before the index date. The user's choice. |
 | `output_delivery` | `uc_table` | `uc_table` / `notebook` / `conversation` | Delivery choice; asked, never assumed. |
 
 ## Expected Outputs
@@ -207,6 +215,7 @@ Feasibility: warn when N < 100, hard-warn when N < 20.
 - `scripts/criteria.py` — threshold registry (Singapore cut-offs) and demographic/attribute filters.
 - `scripts/interactions.py` — the delivery choice and the re-runnable notebook.
 - `references/clinical_thresholds.md` — measures, column names and Singapore cut-offs.
+- `config.json` — the schemas the skill may write to (set by an admin, never by the agent).
 - `tests/` — unit tests (pure Python; the build test runs the SQL on DuckDB).
 
 ## References

@@ -1,0 +1,4 @@
+{
+  "output_schemas": ["workspace.cohort"],
+  "_comment": "Schemas (catalog.schema) the skill may create views and cohort tables in. Nothing is written anywhere else. HEALIX: set this to the sandbox schema only. The agent must never edit this file."
+}

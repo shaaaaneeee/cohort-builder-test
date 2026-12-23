@@ -16,23 +16,29 @@ import cohort_run as cr  # noqa: E402
 
 # p1 diabetes 9.5 | p2 diabetes 8.5 | p3 diabetes 7.5 | p4 diabetes, no reading (NULL)
 # p5 hypertension 10.0 | p6 diabetes 9.0, aged 15 | p7 diabetes with a quote in its label
+# p2 also has cancer diagnosed BEFORE its index date; p1 has cancer diagnosed AFTER it
+I, BEFORE, AFTER = "2023-06-01", "2020-01-01", "2024-01-01"
 ROWS = [
-    ("p1", "LOCAL", "diabetes", 9.5, 60, "F"),
-    ("p2", "LOCAL", "diabetes", 8.5, 55, "M"),
-    ("p3", "LOCAL", "diabetes", 7.5, 70, "F"),
-    ("p4", "LOCAL", "diabetes", None, 65, "M"),
-    ("p5", "LOCAL", "hypertension", 10.0, 50, "F"),
-    ("p6", "LOCAL", "diabetes", 9.0, 15, "M"),
-    ("p7", "LOCAL", "o'brien diabetes", 9.9, 40, "F"),
+    ("p1", "LOCAL", "diabetes", 9.5, 60, "F", BEFORE, I),
+    ("p1", "LOCAL", "cancer", 9.5, 60, "F", AFTER, I),
+    ("p2", "LOCAL", "diabetes", 8.5, 55, "M", BEFORE, I),
+    ("p2", "LOCAL", "cancer", 8.5, 55, "M", BEFORE, I),
+    ("p3", "LOCAL", "diabetes", 7.5, 70, "F", BEFORE, I),
+    ("p4", "LOCAL", "diabetes", None, 65, "M", BEFORE, I),
+    ("p5", "LOCAL", "hypertension", 10.0, 50, "F", BEFORE, I),
+    ("p6", "LOCAL", "diabetes", 9.0, 15, "M", BEFORE, I),
+    ("p7", "LOCAL", "o'brien diabetes", 9.9, 40, "F", BEFORE, I),
 ]
 
 
 @pytest.fixture()
-def q():
+def q(monkeypatch):
+    monkeypatch.setattr(cr, "allowed_output_schemas", lambda: ["cat.sch"])
     con = duckdb.connect()
     con.execute("CREATE TABLE cohort_input (patient_id VARCHAR, condition_vocab VARCHAR, "
-                "condition_code VARCHAR, hba1c_value DOUBLE, age INTEGER, sex VARCHAR)")
-    con.executemany("INSERT INTO cohort_input VALUES (?, ?, ?, ?, ?, ?)", ROWS)
+                "condition_code VARCHAR, hba1c_value DOUBLE, age INTEGER, sex VARCHAR, "
+                "condition_date DATE, index_date DATE)")
+    con.executemany("INSERT INTO cohort_input VALUES (?, ?, ?, ?, ?, ?, ?, ?)", ROWS)
 
     def run(sql: str):
         cur = con.execute(sql)
@@ -86,3 +92,31 @@ def test_notebook_rebuilds_with_the_stored_definition(q):
     res = cr.build_cohort(q, T, d, cohort_table="c5", intent_text="uncontrolled hba1c")
     assert "build_confirmed_cohort(" in res.notebook_source
     assert json.loads(res.definition_json)["obs_value"] == 8.0
+
+
+def test_exclusion_any_time_and_before_index(q):
+    p = cr.preview_cohort(q, T, DX, intent_text="diabetes", exclude_codes=[("LOCAL", "cancer")])
+    assert p.base_condition_n == 5 and p.after_exclusion_n == 3      # p1 and p2 out
+    p = cr.preview_cohort(q, T, DX, intent_text="diabetes", exclude_codes=[("LOCAL", "cancer")],
+                          exclude_before_index=True)
+    assert p.after_exclusion_n == 4                                   # only p2 (before index) out
+    d = cr.CohortDefinition(condition_codes=DX, exclude_codes=[("LOCAL", "cancer")],
+                            exclude_before_index=True)
+    res = cr.build_cohort(q, T, d, cohort_table="c6")
+    assert res.verified and "p2" not in {r[0] for r in q("SELECT patient_id FROM c6")}
+
+
+def test_exclusion_code_not_in_data_excludes_no_one(q):
+    p = cr.preview_cohort(q, T, DX, intent_text="diabetes", exclude_codes=[("LOCAL", "stroke")])
+    assert p.exclude_missing == [("LOCAL", "stroke")] and p.after_exclusion_n == 5
+
+
+def test_build_refuses_a_schema_outside_config(q):
+    d = cr.CohortDefinition(condition_codes=DX)
+    res = cr.build_cohort(q, T, d, cohort_table="prod.clinical.c7")
+    assert not res.verified and "outside the schemas" in res.verification_note
+    assert not q("SELECT * FROM information_schema.tables WHERE table_name = 'c7'")
+
+
+def test_config_lists_the_allowed_schemas():
+    assert cr.allowed_output_schemas() == ["workspace.cohort"]

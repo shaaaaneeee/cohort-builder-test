@@ -56,6 +56,29 @@ class Q:
         return (r.result.data_array or []) if r.result else []
 
 
+_CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.json")
+
+
+def allowed_output_schemas() -> list:
+    """catalog.schema names the skill may write to, from config.json next to SKILL.md."""
+    try:
+        with open(_CONFIG) as f:
+            return sorted({str(s).strip().lower() for s in json.load(f).get("output_schemas", []) if str(s).strip()})
+    except (OSError, ValueError):
+        return []
+
+
+def output_problem(name: str, default_schema: str) -> str | None:
+    """None if `name` (a bare name lands in default_schema) may be written, else why not."""
+    schema = ".".join(name.split(".")[:2]) if name.count(".") == 2 else default_schema
+    allowed = allowed_output_schemas()
+    if schema.lower() in allowed:
+        return None
+    return (f"STOP: `{name}` is outside the schemas this skill may write to "
+            f"({', '.join(allowed) or 'none set in config.json'}). Ask the user for a name in one of "
+            "them; do not edit config.json.")
+
+
 def _split_fqn(fqn: str):
     parts = fqn.split(".")
     if len(parts) != 3:
@@ -79,6 +102,16 @@ def _table_columns(q: Q, tbl: str) -> list:
     return cols
 
 
+def _exclusion_sql(tbl: str, codes: list, before_index: bool) -> str:
+    """TRUE when patient row t has none of the excluded codes (before the index date if asked)."""
+    if not codes:
+        return ""
+    lst = ", ".join(_sql_lit(c) for _, c in codes)
+    when = " AND x.condition_date < x.index_date" if before_index else ""
+    return (f"NOT EXISTS (SELECT 1 FROM {tbl} x WHERE x.patient_id = t.patient_id "
+            f"AND x.condition_code IN ({lst}){when})")
+
+
 # --- Definition and preview ---------------------------------------------------
 # The ambiguous "out-of-range" terms (uncontrolled HbA1c, high LDL, ...) and their cut-offs live
 # in criteria.CLINICAL_THRESHOLDS, with the candidate columns each is grounded against.
@@ -95,6 +128,8 @@ class CohortDefinition:
     obs_value: float | None = None
     label: str = ""
     demographic_filters: list = field(default_factory=list)  # [Filter.to_dict()]
+    exclude_codes: list = field(default_factory=list)       # [(vocab, code)]: patients with any are out
+    exclude_before_index: bool = False                      # only diagnoses before the index date count
     output_delivery: str = "uc_table"     # uc_table | notebook | conversation (the user's choice)
     surfaced_decisions: list = field(default_factory=list)   # decision keys shown to the user
 
@@ -112,12 +147,16 @@ class CohortPreview:
     measure_col: str | None = None                       # grounded measure column
     demographics: list = field(default_factory=list)     # grounded Filter objects
     demographic_attrition: list = field(default_factory=list)  # [(label, N after this filter)]
+    exclude_grounded: list = field(default_factory=list)  # exclusion codes found in the data
+    exclude_missing: list = field(default_factory=list)   # exclusion codes not in the data (exclude no one)
+    after_exclusion_n: int | None = None                  # N after the exclusion, on top of the condition
     unresolved: list = field(default_factory=list)       # criteria that could not be grounded
 
 
 def preview_cohort(q: Q, table: str, condition_codes: list, intent_text: str = "",
                    measure_col: str | None = None, age_min=None, age_max=None,
-                   sex=None, filters=None) -> CohortPreview:
+                   sex=None, filters=None, exclude_codes=None,
+                   exclude_before_index: bool = False) -> CohortPreview:
     """Ground the codes in the data and surface any threshold ambiguity with its N impact.
 
     condition_codes: [(vocab, code)] proposed from the user's words; only those present count.
@@ -125,6 +164,8 @@ def preview_cohort(q: Q, table: str, condition_codes: list, intent_text: str = "
     measure_col: explicit numeric column for an out-of-range term; otherwise grounded from the
         registry's candidate columns.
     age_min/age_max/sex/filters: grounded against the schema, ANDed into every N.
+    exclude_codes: [(vocab, code)]; patients with any of them are left out (exclude_before_index:
+        only diagnoses before the index date count). Codes not in the data exclude no one.
 
     Read-only: builds nothing.
     """
@@ -136,6 +177,7 @@ def preview_cohort(q: Q, table: str, condition_codes: list, intent_text: str = "
         available_cols, age_min=age_min, age_max=age_max, sex=sex, filters=filters)
     demo_pred = filters_predicate(demographics, alias="t")
     and_demo = f" AND {demo_pred}" if demo_pred else ""
+    unresolved = list(demo_unresolved)
 
     # Which requested codes exist in the data? (no cohort is built on invented codes)
     present = {(r[0], r[1]) for r in q(
@@ -148,8 +190,19 @@ def preview_cohort(q: Q, table: str, condition_codes: list, intent_text: str = "
         f"SELECT COUNT(DISTINCT patient_id) FROM {tbl} t "
         f"WHERE t.condition_code IN ({code_list}){and_demo}")[0][0])
 
+    excl = list(exclude_codes or [])
+    excl_grounded = [c for c in excl if tuple(c) in present]
+    excl_missing = [c for c in excl if tuple(c) not in present]
+    if exclude_before_index and "index_date" not in available_cols:
+        unresolved.append("exclude_before_index needs an index date in the staged view.")
+    excl_pred = _exclusion_sql(tbl, excl_grounded, exclude_before_index)
+    and_demo = f"{and_demo} AND {excl_pred}" if excl_pred else and_demo
+    after_excl = None
+    if excl:
+        after_excl = int(q(f"SELECT COUNT(DISTINCT patient_id) FROM {tbl} t "
+                           f"WHERE t.condition_code IN ({code_list}){and_demo}")[0][0])
+
     ambiguity = None
-    unresolved = list(demo_unresolved)
     spec = detect_threshold_term(intent_text)
     mcol = ground_measure_column(available_cols, spec, explicit=measure_col)
     if spec is not None:
@@ -181,13 +234,15 @@ def preview_cohort(q: Q, table: str, condition_codes: list, intent_text: str = "
             applied.append(f)
             pred = filters_predicate(applied, alias="t")
             n = int(q(f"SELECT COUNT(DISTINCT patient_id) FROM {tbl} t "
-                      f"WHERE t.condition_code IN ({code_list}) AND {pred}")[0][0])
+                      f"WHERE t.condition_code IN ({code_list}) AND {pred}"
+                      + (f" AND {excl_pred}" if excl_pred else ""))[0][0])
             demographic_attrition.append((f.label, n))
 
     return CohortPreview(grounded_codes=grounded, missing_codes=missing, ambiguity=ambiguity,
                          base_condition_n=base_n, total_patients=total, measure_col=mcol,
                          demographics=demographics, demographic_attrition=demographic_attrition,
-                         unresolved=unresolved)
+                         exclude_grounded=excl_grounded, exclude_missing=excl_missing,
+                         after_exclusion_n=after_excl, unresolved=unresolved)
 
 
 def format_preview(preview: CohortPreview) -> str:
@@ -199,6 +254,11 @@ def format_preview(preview: CohortPreview) -> str:
     lines.append(f"**Patients meeting the condition criteria:** {preview.base_condition_n} "
                  f"of {preview.total_patients}")
     lines.append("")
+    if preview.after_exclusion_n is not None:
+        lines.append(f"**Excluded: patients with {preview.exclude_grounded}** → N = **{preview.after_exclusion_n}**")
+        if preview.exclude_missing:
+            lines.append(f"**Exclusion codes not in the data (they exclude no one):** {preview.exclude_missing}")
+        lines.append("")
     if preview.demographics:
         lines.append("**Demographic / attribute filters** (cumulative N after each):")
         for label, n in preview.demographic_attrition:
@@ -255,6 +315,9 @@ def build_cohort(q: Q, table: str, definition: CohortDefinition,
     demo_pred = filters_predicate(demo_filters, alias="t")
     if demo_pred:
         where += f" AND {demo_pred}"
+    excl_pred = _exclusion_sql(tbl, definition.exclude_codes, definition.exclude_before_index)
+    if excl_pred:
+        where += f" AND {excl_pred}"
 
     # The qualifying set, used to verify the table with a query different from the one that built it.
     qualifying = f"SELECT DISTINCT t.patient_id FROM {tbl} t WHERE {where}"
@@ -269,6 +332,10 @@ def build_cohort(q: Q, table: str, definition: CohortDefinition,
                                "Nothing saved (output_delivery=conversation)."),
             delivery_mode="conversation", inline_members=sample)
 
+    guard = output_problem(cohort_table, f"{catalog}.{schema}")
+    if guard:
+        return CohortResult(cohort_table=cohort_table, n_patients=0, definition_json=definition.to_json(),
+                            verified=False, verification_note=guard, delivery_mode=delivery)
     q(f"CREATE OR REPLACE TABLE {cohort_table} AS "
       f"SELECT t.patient_id FROM {tbl} t WHERE {where} GROUP BY t.patient_id")
     n = int(q(f"SELECT COUNT(*) FROM {cohort_table}")[0][0])
@@ -325,6 +392,7 @@ def run_cohort(table: str, intent_text: str, condition_codes: list,
                cohort_table: str | None = None, output_delivery: str | None = None,
                measure_col: str | None = None, age_min=None, age_max=None,
                sex=None, filters: list | None = None,
+               exclude_codes: list | None = None, exclude_before_index: bool = False,
                profile: str | None = None, warehouse_id: str | None = None) -> str:
     """If a criterion cannot be grounded, or the request has an ambiguous threshold and no
     threshold_value was given, this BUILDS NOTHING and returns the preview with the choices.
@@ -341,7 +409,8 @@ def run_cohort(table: str, intent_text: str, condition_codes: list,
 
     preview = preview_cohort(q, table, condition_codes, intent_text=intent_text,
                              measure_col=measure_col, age_min=age_min, age_max=age_max,
-                             sex=sex, filters=filters)
+                             sex=sex, filters=filters, exclude_codes=exclude_codes,
+                             exclude_before_index=exclude_before_index)
     decision_appendix = format_decisions(cohort_decisions())
 
     if preview.unresolved:
@@ -372,6 +441,8 @@ def run_cohort(table: str, intent_text: str, condition_codes: list,
                                   obs_measure_label=preview.ambiguity["measure"] if preview.ambiguity else "",
                                   obs_op=op, obs_value=val, label=intent_text[:80],
                                   demographic_filters=[f.to_dict() for f in preview.demographics],
+                                  exclude_codes=preview.exclude_grounded,
+                                  exclude_before_index=exclude_before_index,
                                   output_delivery=normalize_delivery(output_delivery),
                                   surfaced_decisions=surfaced)
     res = build_cohort(q, table, definition, cohort_table=cohort_table, intent_text=intent_text)
@@ -386,7 +457,8 @@ def run_cohort(table: str, intent_text: str, condition_codes: list,
 def preview_cohort_options(table: str, intent_text: str, condition_codes: list,
                            measure_col: str | None = None, age_min=None, age_max=None,
                            sex=None, filters: list | None = None,
-                           profile: str | None = None, warehouse_id: str | None = None) -> str:
+                           exclude_codes: list | None = None, exclude_before_index: bool = False,
+               profile: str | None = None, warehouse_id: str | None = None) -> str:
     """READ-ONLY. Grounds the codes in the data and returns the real cohort size of each option
     for any ambiguous threshold, plus attrition. Show the output to the user and get their
     choices before build_confirmed_cohort."""
@@ -394,7 +466,8 @@ def preview_cohort_options(table: str, intent_text: str, condition_codes: list,
     q = Q(catalog, schema, profile=profile, warehouse_id=warehouse_id)
     preview = preview_cohort(q, table, condition_codes, intent_text=intent_text,
                              measure_col=measure_col, age_min=age_min, age_max=age_max,
-                             sex=sex, filters=filters)
+                             sex=sex, filters=filters, exclude_codes=exclude_codes,
+                             exclude_before_index=exclude_before_index)
     out = format_preview(preview) + format_decisions(cohort_decisions())
     if not preview.ambiguity:
         out += ("\n\n(No ambiguous threshold detected. After the user confirms, call "
@@ -407,7 +480,8 @@ def build_confirmed_cohort(table: str, intent_text: str, condition_codes: list,
                            cohort_table: str | None = None, output_delivery: str | None = None,
                            measure_col: str | None = None, age_min=None, age_max=None,
                            sex=None, filters: list | None = None,
-                           profile: str | None = None, warehouse_id: str | None = None) -> str:
+                           exclude_codes: list | None = None, exclude_before_index: bool = False,
+               profile: str | None = None, warehouse_id: str | None = None) -> str:
     """Build and verify the cohort with the choices the USER has already made, after
     preview_cohort_options. threshold_value is required when the preview showed an ambiguous
     threshold; threshold_op is taken from the chosen option if omitted. Delegates to run_cohort."""
@@ -415,7 +489,9 @@ def build_confirmed_cohort(table: str, intent_text: str, condition_codes: list,
                       threshold_value=threshold_value, threshold_op=threshold_op,
                       cohort_table=cohort_table, output_delivery=output_delivery,
                       measure_col=measure_col, age_min=age_min, age_max=age_max,
-                      sex=sex, filters=filters, profile=profile, warehouse_id=warehouse_id)
+                      sex=sex, filters=filters, exclude_codes=exclude_codes,
+                      exclude_before_index=exclude_before_index,
+                      profile=profile, warehouse_id=warehouse_id)
 
 
 # --- Step 0: map any dataset onto the input shape -------------------------------
@@ -485,8 +561,11 @@ def stage_mapped_view(mapping: dict, view_name: str, profile: str | None = None,
     check = check_data_mapping(mapping, profile=profile, warehouse_id=warehouse_id)
     if check.startswith("Mapping NOT valid"):
         return check
-    sql = build_view_sql(mapping, view_name)
     catalog, schema, _ = _split_fqn(view_name)
+    guard = output_problem(view_name, f"{catalog}.{schema}")
+    if guard:
+        return guard
+    sql = build_view_sql(mapping, view_name)
     q = Q(catalog, schema, profile=profile, warehouse_id=warehouse_id)
     q(sql)
     n = int(q(f"SELECT COUNT(DISTINCT patient_id) FROM {view_name}")[0][0])
