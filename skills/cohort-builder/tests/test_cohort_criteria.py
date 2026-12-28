@@ -79,7 +79,7 @@ def test_age_derived_from_birthdate():
     f, un = c.compile_demographics(["patient_id", "birth_date"], age_min=65)
     assert not un and len(f) == 1
     sql = c.filter_sql(f[0], "t")
-    assert "datediff" in sql and "t.birth_date" in sql and ">= 65.0" in sql
+    assert "months_between" in sql and "t.birth_date" in sql and ">= 65.0" in sql
 
 
 def test_age_unresolved_when_no_age_or_dob():

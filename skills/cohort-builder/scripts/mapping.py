@@ -127,6 +127,13 @@ def validate_mapping(mapping: dict, columns_by_table: dict | None = None) -> lis
     return problems
 
 
+def _index_subquery(index: dict) -> str:
+    """One row per patient: their earliest index date (an index table may list a patient
+    more than once, which would otherwise duplicate rows and readings)."""
+    return (f"SELECT {_col(index['patient_id'])} AS patient_id, MIN({_col(index['date'])}) AS index_date "
+            f"FROM {_tbl(index['table'])} GROUP BY {_col(index['patient_id'])}")
+
+
 def _measure_subquery(m: dict, index: dict | None) -> str:
     name, tbl = _col(m["name"]), _tbl(m["table"])
     pid, val = _col(m["patient_id"]), _col(m["value"])
@@ -136,8 +143,8 @@ def _measure_subquery(m: dict, index: dict | None) -> str:
     join = ""
     if m.get("window_days") is not None:
         lo, hi = int(m["window_days"][0]), int(m["window_days"][1])
-        join = f" JOIN {_tbl(index['table'])} x ON r.{pid} = x.{_col(index['patient_id'])}"
-        d, xd = f"r.{_col(m['date'])}", f"x.{_col(index['date'])}"
+        join = f" JOIN ({_index_subquery(index)}) x ON r.{pid} = x.patient_id"
+        d, xd = f"r.{_col(m['date'])}", "x.index_date"
         where.append(f"datediff({d}, {xd}) BETWEEN {lo} AND {hi}")
     where_sql = (" WHERE " + " AND ".join(where)) if where else ""
     if m["aggregation"] == "latest":
@@ -166,8 +173,8 @@ def build_view_sql(mapping: dict, view_name: str) -> str:
     joins = []
     index = mapping.get("index")
     if index:
-        select.append(f"x.{_col(index['date'])} AS index_date")
-        joins.append(f"LEFT JOIN {_tbl(index['table'])} x ON p.{pid} = x.{_col(index['patient_id'])}")
+        select.append("x.index_date AS index_date")
+        joins.append(f"LEFT JOIN ({_index_subquery(index)}) x ON p.{pid} = x.patient_id")
     c = mapping.get("conditions")
     if c:
         vocab = f"c.{_col(c['vocab'])}" if c.get("vocab") else sql_lit(LOCAL_VOCAB)
@@ -180,7 +187,9 @@ def build_view_sql(mapping: dict, view_name: str) -> str:
         select += ["CAST(NULL AS STRING) AS condition_vocab", "CAST(NULL AS STRING) AS condition_code"]
     for k, m in enumerate(mapping.get("measures", [])):
         alias = f"m{k}"
-        select.append(f"{alias}.{_col(m['name'])}")
+        col = f"{alias}.{_col(m['name'])}"
+        # no readings is a count of 0, not missing
+        select.append(f"COALESCE({col}, 0) AS {_col(m['name'])}" if m["aggregation"] == "count" else col)
         joins.append(f"LEFT JOIN ({_measure_subquery(m, index)}) {alias} ON p.{pid} = {alias}.patient_id")
     body = ",\n       ".join(select)
     return (f"CREATE OR REPLACE VIEW {view_name} AS\nSELECT {body}\nFROM {_tbl(p['table'])} p\n"

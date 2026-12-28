@@ -255,7 +255,8 @@ def _age_expr(available_cols) -> tuple[str, list, str] | None:
         return "{a}" + age_col, [age_col], f"age column `{age_col}`"
     dob = _resolve_present(BIRTHDATE_COLUMN_CANDIDATES, available_cols)
     if dob:
-        expr = "floor(datediff(current_date(), try_cast({a}" + dob + " AS date)) / 365.25)"
+        # whole years, exact on birthdays (days/365.25 is a year short on some birthdays)
+        expr = "floor(months_between(current_date(), try_cast({a}" + dob + " AS date)) / 12)"
         return expr, [dob], f"age derived from `{dob}`"
     return None
 

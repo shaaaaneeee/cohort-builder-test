@@ -90,6 +90,11 @@ If the request names no group, ask: "Should the cohort be limited to a group of 
 Leave out `index` if there is no index date (then ages are "today" and measures can't have a
 window). Omit `window_days` for "all readings". One measure per lab test.
 
+**Map an index date only if every patient should have one.** Patients missing from the index
+table fail age and windowed-measure criteria, so mapping programme enrolment as the index for a
+"programme members vs others" study silently drops all the comparators. For such a study, leave
+`index` out of the cohort mapping and set time zero later, in the study table (step 6).
+
 ## Criteria templates
 
 ```json
