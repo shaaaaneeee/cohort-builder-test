@@ -8,6 +8,7 @@ you need.
 |---|---|---|---|
 | `skills/cohort-builder` | Databricks' open-source `cohort-builder` skill, adapted: Singapore cut-offs, a data-mapping step so it works on **any** table layout, and RWE-style Workflow + Guardrails. Builds cohorts by running its own Python scripts. | Nothing else | **Genie Code** (needs Python compute) |
 | `skills/cohort-definition` | Instructions only (no scripts). Guides the agent through the **cohort-builder MCP server** (repo `Cohort-Study`, branch `main`): confirm the mapping, ask every choice, preview, build on an explicit yes. | The MCP server connected | **Genie One** or Genie Code |
+| `skills/cohort-study` | Instructions only (no scripts). Runs a comparative study on a built cohort with the MCP study tools, following the rwe-cohortstudy workflow and guardrails: study table, PICO, balance (matching or IPW), effect with 95% CI and E-value. | The MCP server connected | **Genie One** or Genie Code |
 
 Switch on **one** at a time: with both on, Genie may follow `cohort-builder` and run its own
 scripts instead of calling the MCP.
